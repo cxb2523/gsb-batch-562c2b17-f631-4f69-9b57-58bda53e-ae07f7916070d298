@@ -1,0 +1,43 @@
+{
+  "name": "rspl",
+  "version": "1.0.0",
+  "source": "src/web/index.html",
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "armips": "1.1.0",
+    "jest": "^29.7.0",
+    "parcel": "2.15.2",
+    "posthtml-doctype": "^1.1.1",
+    "posthtml-include": "^1.7.4",
+    "rsp-wasm": "1.0.3",
+    "showdown": "^2.1.0"
+  },
+  "targets": {
+    "cli": {
+      "optimize": true,
+      "context": "node",
+      "isLibrary": false,
+      "sourceMap": true,
+      "outputFormat": "esmodule",
+      "includeNodeModules": {
+        "typescript": false,
+        "vscode": false
+      }
+    }
+  },
+  "scripts": {
+    "start": "yarn parcel src/web/index.html",
+    "build": "parcel build --public-url '/rspl'",
+    "build:cli": "parcel build --no-cache --target cli src/cli.js && mv dist/cli.js dist/cli.mjs",
+    "build:lang": "nearleyc src/lib/grammar.ne -o src/lib/grammar.cjs",
+    "clean": "rm -rf .parcel-cache && rm -rf dist",
+    "test": "NODE_OPTIONS=--experimental-vm-modules yarn jest"
+  },
+  "dependencies": {
+    "ace-builds": "^1.30.0",
+    "highlight.js": "^11.9.0",
+    "moo": "^0.5.2",
+    "nearley": "^2.20.1"
+  }
+}
