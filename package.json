@@ -32,7 +32,7 @@
     "build:cli": "parcel build --no-cache --target cli src/cli.js && mv dist/cli.js dist/cli.mjs",
     "build:lang": "nearleyc src/lib/grammar.ne -o src/lib/grammar.cjs",
     "clean": "rm -rf .parcel-cache && rm -rf dist",
-    "test": "NODE_OPTIONS=--experimental-vm-modules yarn jest"
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js"
   },
   "dependencies": {
     "ace-builds": "^1.30.0",

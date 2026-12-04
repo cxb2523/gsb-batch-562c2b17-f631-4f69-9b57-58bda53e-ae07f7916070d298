@@ -238,8 +238,8 @@ function optimizeStep(asmFunc)
 
 export function reorderTask(asmFunc) {
   let bestCost = evalFunctionCost(asmFunc);
-  let bestFunc = {...asmFunc, asm: [...asmFunc.asm]};
-  let refFunc = {...asmFunc, asm: [...asmFunc.asm]};
+  let bestFunc = cloneAsmFunction(asmFunc);
+  let refFunc = cloneAsmFunction(asmFunc);
   for(let run=0; run<asmFunc._iterCount; ++run)
   {
     const result = reorderRound(refFunc);
@@ -248,8 +248,10 @@ export function reorderTask(asmFunc) {
     }
 
     if(result.cost < bestCost) {
-      bestFunc.asm = [...result.asm];
       bestCost = result.cost;
+      // The result array still references the candidate's instruction
+      // objects; detach them so later rounds cannot mutate the best copy.
+      bestFunc.asm = structuredClone(result.asm);
     }
   }
   return {cost: bestCost, asm: bestFunc.asm};
@@ -293,21 +295,45 @@ export function reorderRound(asmFunc)
   //console.time("cost");
   const cost = evalFunctionCost(asmFunc);
   //console.timeEnd("cost");
+  // Return a deep snapshot: a shallow `[...asmFunc.asm]` would still share
+  // the instruction objects with the (possibly reused/mutated) candidate,
+  // so later reorder steps or cost evaluations could change a result that
+  // was already accepted as the new best.
   return {
     cost: cost,
-    asm:[...asmFunc.asm]
+    asm: structuredClone(asmFunc.asm)
   }
 }
 
 /**
+ * Creates a fully independent deep copy of an ASM function.
  *
+ * The previous implementation only copied the `asm` array
+ * (`{...func, asm: [...func.asm]}`), which left every instruction object
+ * shared between the baseline function, all cloned candidates and their
+ * results. Reordering (which bumps `debug.reorderCount` and moves/replaces
+ * instructions) and cost evaluation (which writes `debug.cycle`,
+ * `debug.paired` and `debug.stall`) on one candidate therefore mutated the
+ * instruction fields of every other candidate and of the baseline.
+ *
+ * `structuredClone` clones the whole instruction graph, keeps internal
+ * reference identity (e.g. the `$acc` chain objects shared by chain
+ * members) and supports the BigInt dependency masks.
+ * @param {ASMFunc} func
+ * @returns {ASMFunc}
+ */
+export function cloneAsmFunction(func) {
+  return structuredClone(func);
+}
+
+/**
+ * Internal name for the deep function clone, kept as an exported alias so
+ * callers/tests can reference the optimizer's clone entry point.
  * @param {ASMFunc} func
  * @return {ASMFunc}
  */
-function cloneFunction(func) {
-  //return structuredClone(func);
-  const asm = [...func.asm];
-  return {...func, asm};
+export function cloneFunction(func) {
+  return cloneAsmFunction(func);
 }
 
 const reorderStats = {iterations: 0, timeMs: 0};

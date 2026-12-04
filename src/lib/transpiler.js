@@ -160,6 +160,12 @@ export async function transpile(ast, updateCb, config = {})
 
   let debugUnopt = {};
 
+  /**
+   * Single write path for the whole compilation.
+   * Both the live update callbacks and the final returned result go through
+   * this, so callback asm and final asm always share function order, the
+   * state/header section and debug-info formatting.
+   */
   const generateASM = () => {
     const {asm, debug, sizeDMEM, sizeIMEM} = writeASM(ast, functionsAsm);
   //console.timeEnd("writeASM");
@@ -180,13 +186,33 @@ export async function transpile(ast, updateCb, config = {})
     };
   };
 
+  /**
+   * Reports the current FULL compilation result to the caller's update
+   * callback. The payload is the same object shape as the final return
+   * value; every function (optimized so far or untouched) is included.
+   * @return {any|undefined} the callback's return value
+   */
+  const emitUpdate = () => {
+    if(!updateCb)return undefined;
+    return updateCb(generateASM());
+  };
+
+  /**
+   * Whether a function takes part in this optimization run.
+   * With `patchFunctions` set only the listed functions are optimized;
+   * all other functions are written back exactly as generated.
+   * @param {string} name
+   */
+  const participatesInOptimization = (name) =>
+    !config.patchFunctions || config.patchFunctions.length === 0 || config.patchFunctions.includes(name);
+
   let asmUnoptimized = "";
   if(config.optimize)
   {
     // pre-generate the first version of the ASM to get line numbers
     for(const func of functionsAsm)
     {
-      if(config.patchFunctions.length && !config.patchFunctions.includes(func.name))continue;
+      if(!participatesInOptimization(func.name))continue;
 
       writeASM(ast, functionsAsm);
       asmInitDeps(func);
@@ -200,7 +226,7 @@ export async function transpile(ast, updateCb, config = {})
 
     for(const func of functionsAsm)
     {
-      if(config.patchFunctions.length && !config.patchFunctions.includes(func.name))continue;
+      if(!participatesInOptimization(func.name))continue;
 
       func.cyclesBefore = evalFunctionCost(func);
       asmOptimizePattern(func);
@@ -208,10 +234,14 @@ export async function transpile(ast, updateCb, config = {})
         asmInitDeps(func);
 
         if(config.reorder)console.time("asmOptimize");
+        // The optimizer reports the improved single function; adopt its
+        // isolated best copy into the compilation's function list and then
+        // emit the FULL output via the shared writer (never just the
+        // current function's asm).
         await asmOptimize(func, updateCb ? (bestFunc) => {
           func.asm = structuredClone(bestFunc.asm);
           func.cyclesAfter = bestFunc.cyclesAfter;
-          return updateCb(generateASM());
+          return emitUpdate();
         } : undefined);
         if(config.reorder)console.timeEnd("asmOptimize");
 
@@ -226,7 +256,7 @@ export async function transpile(ast, updateCb, config = {})
       console.log("==== Optimization Overview ====");
       let longestFuncName = functionsAsm.reduce((a, b) => a.name.length > b.name.length ? a : b).name.length;
       for(const func of functionsAsm) {
-        if(config.patchFunctions.length && !config.patchFunctions.includes(func.name))continue;
+        if(!participatesInOptimization(func.name))continue;
         console.log(`- ${func.name.padEnd(longestFuncName, ' ')}: ${func.cyclesBefore.toString().padStart(4, ' ')}  -> ${func.cyclesAfter.toString().padStart(4, ' ')} cycles`);
       }
       console.log("===============================");
@@ -237,7 +267,7 @@ export async function transpile(ast, updateCb, config = {})
     // optimizations and cycle evaluation so the debug output contains
     // meaningful cycle counts.
     for(const func of functionsAsm) {
-      if(config.patchFunctions.length && !config.patchFunctions.includes(func.name))continue;
+      if(!participatesInOptimization(func.name))continue;
       asmOptimizePattern(func);
       if(func.asm.length > 0) {
         asmInitDeps(func);
@@ -246,5 +276,13 @@ export async function transpile(ast, updateCb, config = {})
     }
   }
 
-  return generateASM();
+  // Final report: build the definitive result once and hand the exact same
+  // object to the callback as the one returned to the caller. This makes
+  // the last callback byte-identical to the final asm even if the optimizer
+  // accepted equal-cost variants after its last improvement notification.
+  const finalResult = generateASM();
+  if(updateCb) {
+    await updateCb(finalResult);
+  }
+  return finalResult;
 }
